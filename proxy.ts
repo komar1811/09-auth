@@ -42,24 +42,32 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  // Make the renewed tokens visible to the page rendered in this request.
-  for (const { name, value } of refreshedCookies) {
-    request.cookies.set(name, value);
-  }
-
   let response: NextResponse;
 
   if (isAuthenticated && isPublicRoute) {
     response = NextResponse.redirect(new URL("/profile", request.url));
   } else if (!isAuthenticated && isPrivateRoute) {
     response = NextResponse.redirect(new URL("/sign-in", request.url));
+  } else if (refreshedCookies.length > 0) {
+    // Pass the renewed tokens to the page rendered in this request
+    // through a new Cookie header; the incoming request is only read.
+    const cookieMap = new Map(
+      request.cookies.getAll().map(({ name, value }) => [name, value]),
+    );
+    for (const { name, value } of refreshedCookies) {
+      cookieMap.set(name, value);
+    }
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.set(
+      "cookie",
+      Array.from(cookieMap, ([name, value]) => `${name}=${value}`).join("; "),
+    );
+    response = NextResponse.next({ request: { headers: requestHeaders } });
   } else {
-    response = NextResponse.next({
-      request: { headers: request.headers },
-    });
+    response = NextResponse.next();
   }
 
-  // Send the renewed tokens to the browser.
+  // Set the renewed tokens on the NextResponse so they reach the browser.
   for (const { name, value, ...options } of refreshedCookies) {
     response.cookies.set(name, value, options);
   }
